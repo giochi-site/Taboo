@@ -42,20 +42,23 @@ async function handle(store, body, token) {
   }
 
   const code = checkCode(body.code);
+  const watching = body.action === 'watch';
+  const reading = watching || body.action === 'state';
   for (let retry = 0; retry < 8; retry++) {
     const raw = await store.read(code);
     if (!raw) fail(404, 'Stanza non trovata o scaduta.');
     const room = JSON.parse(raw);
     const now = Date.now();
-    const member = body.action === 'join' ? addPlayer(room, body.name) : { player: identify(room, token) };
+    const member = watching ? { player: null }
+      : body.action === 'join' ? addPlayer(room, body.name) : { player: identify(room, token) };
     const expired = finishExpired(room, now);
     if (expired) {
       room.version++;
       if (!await store.write(code, raw, JSON.stringify(room))) continue;
-      if (body.action === 'state') return { room: view(room, member.player, now) };
+      if (reading) return { room: view(room, member.player, now) };
       continue;
     }
-    if (body.action === 'state') return { room: view(room, member.player, now) };
+    if (reading) return { room: view(room, member.player, now) };
     if (body.action !== 'join') act(room, member.player, body, now);
     room.version++;
     const next = room.players.length ? JSON.stringify(room) : null;
