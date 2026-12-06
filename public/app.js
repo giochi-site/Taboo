@@ -6,6 +6,7 @@ const join = document.querySelector('#join');
 const create = document.querySelector('#create');
 const teamNames = ['Squadra Lilla', 'Squadra Rosa'];
 const actionLabels = { correct: 'Indovinata · +1', skip: 'Carta passata · 0', foul: 'Parola vietata · −1' };
+const settingsLabels = { turnSeconds: 'Durata del turno', turnsPerPlayer: 'Turni per giocatore', maxSkips: 'Passaggi per turno' };
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = value => String(value).replace(/[&<>"']/g, char => entities[char]);
 const query = new URL(location.href).searchParams;
@@ -17,6 +18,7 @@ let pollTimer;
 let noticeTimer;
 let busy = false;
 let pollFailed = false;
+let settingsDraft;
 
 document.querySelector('[data-rules]').addEventListener('click', () => rules.showModal());
 rules.addEventListener('click', event => { if (event.target === rules) rules.close(); });
@@ -77,6 +79,7 @@ function enter(result, name) {
 function leaveView(retainCode = '') {
   if (session) sessionStorage.removeItem(`pv:${session.code}`);
   session = state = null;
+  settingsDraft = undefined;
   pollFailed = false;
   clearTimeout(pollTimer);
   roomPanel.replaceChildren();
@@ -93,6 +96,7 @@ function accept(next) {
   if (state?.version === next.version) return;
   const entering = !state;
   const phaseChanged = state?.phase !== next.phase;
+  if (next.phase !== 'lobby' || next.me !== next.hostId) settingsDraft = undefined;
   state = next;
   home.hidden = true;
   roomPanel.hidden = false;
@@ -125,7 +129,9 @@ async function poll() {
 
 function schedulePoll() {
   clearTimeout(pollTimer);
-  if (session) pollTimer = setTimeout(poll, document.hidden ? 4500 : state?.phase === 'play' ? 1000 : 1600);
+  if (!session) return;
+  const intervals = { ready: 500, countdown: 300, play: 1000 };
+  pollTimer = setTimeout(poll, document.hidden ? 4500 : intervals[state?.phase] ?? 1600);
 }
 
 function actionButton(action, text, style = 'outline', extra = '') {
@@ -153,16 +159,50 @@ function teamPanel(team, host, me) {
   </section>`;
 }
 
+function settingsForm() {
+  const values = settingsDraft ?? state.settings;
+  return `<form class="settings-form">
+    <h3>Impostazioni della partita</h3>
+    <div class="settings-fields">${Object.entries(state.settingsOptions).map(([field, options]) => `
+      <label>${settingsLabels[field]}<select name="${field}">
+        ${options.map(value => `<option value="${value}" ${value === values[field] ? 'selected' : ''}>${value}${field === 'turnSeconds' ? ' s' : ''}</option>`).join('')}
+      </select></label>`).join('')}</div>
+    ${actionButton('settings', 'Salva impostazioni')}
+  </form>`;
+}
+
+function roundSummary() {
+  const summary = state.roundSummary;
+  if (!summary) return '';
+  const groups = { correct: [], skip: [], foul: [] };
+  for (const { word, action } of summary.plays) groups[action].push(word);
+  const labels = { correct: 'Indovinate', skip: 'Passate', foul: 'Penalizzate' };
+  const points = summary.points > 0 ? `+${summary.points}` : String(summary.points).replace('-', '−');
+  return `<section class="panel game-panel round-summary" aria-labelledby="round-summary">
+    <div class="round-head">
+      <div><h2 id="round-summary">Resoconto del turno ${summary.number}</h2>
+      <p>${teamNames[summary.team]} · Indizi di ${escape(summary.clueName)}</p></div>
+      <strong class="summary-points">${points} ${Math.abs(summary.points) === 1 ? 'punto' : 'punti'}</strong>
+    </div>
+    <div class="summary-groups">${Object.entries(groups).map(([action, words]) => `
+      <div class="summary-group">
+        <h3>${labels[action]} <span>${words.length}</span></h3>
+        ${words.length ? `<ul>${words.map(word => `<li>${escape(word)}</li>`).join('')}</ul>` : '<p>Nessuna carta</p>'}
+      </div>`).join('')}</div>
+  </section>`;
+}
+
 function gamePanel(host, me) {
   const title = text => `<h2 tabindex="-1">${text}</h2>`;
   if (state.phase === 'lobby') {
     const enoughPlayers = [0, 1].every(team => state.players.filter(player => player.team === team).length >= 2);
     return `${title('Sala d’attesa')}<p>${enoughPlayers
-      ? `La partita avrà ${state.totalRounds} turni. Ogni giocatore darà gli indizi due volte.`
+      ? `${state.totalRounds} turni da ${state.settings.turnSeconds} secondi · ${state.settings.turnsPerPlayer} a testa · ${state.settings.maxSkips} passaggi per turno`
       : state.spectator ? 'La partita inizierà con almeno due giocatori per squadra.'
         : 'Invita i tuoi amici. Servono almeno due giocatori per squadra.'}</p>
       ${state.last?.text ? `<p role="status">${escape(state.last.text)}</p>` : ''}
-      ${host ? actionButton('prepare', 'Prepara la partita', 'primary', enoughPlayers ? '' : 'disabled') : ''}`;
+      ${host && state.settingsOptions ? settingsForm() : ''}
+      ${host ? actionButton('prepare', 'Prepara la partita', 'primary', enoughPlayers ? 'data-ready="true"' : 'disabled') : ''}`;
   }
   if (state.phase === 'finished') {
     const [lilac, pink] = state.scores;
@@ -181,10 +221,14 @@ function gamePanel(host, me) {
   if (state.phase === 'ready') {
     const waiting = `Indizi: ${nameOf(clueId)} · Giudici: ${teamNames[1 - team]}`;
     return `${title(round)}<p>${waiting}</p><p>${instructions}</p>
-      ${host || clue ? actionButton('start', 'Avvia i 60 secondi', 'primary') : '<p>Aspetta che parta il timer.</p>'}`;
+      ${host || clue ? actionButton('start', 'Avvia il turno', 'primary') : '<p>Aspetta che parta il timer.</p>'}`;
+  }
+  if (state.phase === 'countdown') {
+    return `${title(round)}<p>${instructions}</p>
+      <div class="countdown"><p>Il turno sta per iniziare</p><span class="countdown-value" role="timer" aria-label="Secondi all’inizio"></span></div>`;
   }
   const card = state.card;
-  return `<div class="round-head">${title(round)}<span class="clock" aria-label="Tempo rimanente">60 s</span></div>
+  return `<div class="round-head">${title(round)}<span class="clock" aria-label="Tempo rimanente"></span></div>
     <div class="track" aria-hidden="true"><div></div></div>
     <p>${instructions}</p>
     ${card ? `<div class="play-card"><span class="eyebrow">LA PAROLA È</span><h3>${escape(card.word)}</h3>
@@ -201,26 +245,36 @@ function renderRoom() {
   const oldFocus = document.activeElement;
   const action = roomPanel.contains(oldFocus) && oldFocus.dataset.action;
   const id = action && oldFocus.dataset.id;
+  const settingsField = oldFocus.closest('.settings-form') && oldFocus.name;
   const host = state.me === state.hostId;
   const me = state.players.find(player => player.id === state.me);
   roomPanel.innerHTML = `<div class="room-title">
     <div><p class="eyebrow"><span aria-hidden="true"></span> ${state.spectator ? 'MODALITÀ SPETTATORE' : `${state.players.length} / 12 GIOCATORI`}</p>
     <h1 tabindex="-1">Stanza <span class="room-code">${state.code}</span></h1></div>
     <div class="controls">${actionButton('copy', 'Copia invito')}
-      ${host && ['play', 'ready'].includes(state.phase) ? actionButton('lobby', 'Interrompi partita') : ''}
+      ${host && ['play', 'countdown', 'ready'].includes(state.phase) ? actionButton('lobby', 'Interrompi partita') : ''}
       ${actionButton('leave', 'Esci')}</div></div>
     <div class="teams">${teamPanel(0, host, me)}${teamPanel(1, host, me)}</div>
-    <section class="panel game-panel">${gamePanel(host, me)}</section>`;
+    <section class="panel game-panel">${gamePanel(host, me)}</section>
+    ${roundSummary()}`;
   if (action) {
     const nextFocus = [...roomPanel.querySelectorAll('button')].find(button => (
       button.dataset.action === action && button.dataset.id === id && button.dataset.team === oldFocus.dataset.team
     ));
     nextFocus?.focus({ preventScroll: true });
   }
+  if (settingsField) roomPanel.querySelector('.settings-form')?.elements.namedItem(settingsField)?.focus({ preventScroll: true });
+  updateSettingsControls();
   updateClock();
 }
 
 function updateClock() {
+  if (state?.phase === 'countdown') {
+    const seconds = Math.max(0, Math.ceil((state.startsAt - (Date.now() + offset)) / 1000));
+    const counter = roomPanel.querySelector('.countdown-value');
+    counter.textContent = seconds || 'Via!';
+    return;
+  }
   if (state?.phase !== 'play') return;
   const remaining = Math.max(0, Math.min(state.duration, state.deadline - (Date.now() + offset)));
   const seconds = Math.ceil(remaining / 1000);
@@ -232,6 +286,22 @@ function updateClock() {
     button.disabled = busy || seconds === 0 || (button.dataset.action === 'skip' && state.skipsLeft === 0);
   }
 }
+
+function updateSettingsControls() {
+  const form = roomPanel.querySelector('.settings-form');
+  if (!form) return;
+  form.querySelector('[data-action="settings"]').disabled = !settingsDraft;
+  const prepare = roomPanel.querySelector('[data-action="prepare"]');
+  prepare.disabled = Boolean(settingsDraft) || prepare.dataset.ready !== 'true';
+}
+
+roomPanel.addEventListener('change', event => {
+  const form = event.target.closest('.settings-form');
+  if (!form) return;
+  const values = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, Number(value)]));
+  settingsDraft = Object.entries(values).some(([field, value]) => value !== state.settings[field]) ? values : undefined;
+  updateSettingsControls();
+});
 
 for (const form of [create, join]) {
   form.addEventListener('submit', async event => {
@@ -274,16 +344,22 @@ roomPanel.addEventListener('click', async event => {
     leaveView(session.code);
     return;
   }
-  const isPlaying = ['ready', 'play'].includes(state.phase);
+  const isPlaying = ['ready', 'countdown', 'play'].includes(state.phase);
   if (action === 'leave' && isPlaying && !confirm('Se esci adesso, la partita si interrompe. Vuoi uscire?')) return;
   if (action === 'lobby' && isPlaying && !confirm('Vuoi interrompere la partita e azzerare i punti?')) return;
   if (action === 'remove' && !confirm('Vuoi rimuovere questa persona dalla stanza?')) return;
   busy = true;
   button.disabled = true;
+  const selects = [...(button.closest('.settings-form')?.querySelectorAll('select') ?? [])];
+  for (const select of selects) select.disabled = true;
   updateClock();
   try {
     const { round, version, cursor } = state;
-    const result = await request(action, { round, version, cursor, team: Number(team), playerId });
+    const result = await request(action, { round, version, cursor, team: Number(team), playerId, settings: settingsDraft });
+    if (action === 'settings') {
+      settingsDraft = undefined;
+      message('Impostazioni salvate.');
+    }
     if (action === 'leave') leaveView();
     else accept(result.room);
   } catch (error) {
@@ -292,6 +368,8 @@ roomPanel.addEventListener('click', async event => {
   } finally {
     busy = false;
     button.disabled = false;
+    for (const select of selects) select.disabled = false;
+    updateSettingsControls();
     updateClock();
     schedulePoll();
   }
