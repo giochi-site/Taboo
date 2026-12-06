@@ -136,7 +136,7 @@ function teamPanel(team, host, me) {
     if (player.id === state.me) tags.push('Tu');
     if (player.id === state.hostId) tags.push('Host');
     if (player.id === state.roles?.clueId) tags.push('Indizi');
-    if (player.id === state.roles?.judgeId) tags.push('Giudice');
+    if (state.roles && team !== state.roles.team) tags.push('Giudice');
     const remove = host && player.id !== state.me && state.phase === 'lobby'
       ? actionButton('remove', '×', 'outline mini', `data-id="${player.id}" aria-label="Rimuovi ${escape(player.name)}"`) : '';
     return `<li><span>${escape(player.name)}</span><span class="member-tags"><small>${tags.join(' · ')}</small>${remove}</span></li>`;
@@ -166,16 +166,15 @@ function gamePanel(host, me) {
     return `${title(winner)}<p>Avete completato tutti e ${state.totalRounds} i turni.</p>
       ${host ? actionButton('lobby', 'Torna in sala d’attesa', 'primary') : ''}`;
   }
-  const { team, clueId, judgeId } = state.roles;
+  const { team, clueId } = state.roles;
   const nameOf = id => escape(state.players.find(player => player.id === id).name);
   const round = `Turno ${state.round + 1} di ${state.totalRounds} · ${teamNames[team]}`;
   const clue = state.me === clueId;
-  const judge = state.me === judgeId;
+  const judge = me.team !== team;
   const instructions = clue ? 'Dai gli indizi alla tua squadra.' : judge
-    ? 'Ascolta gli indizi e segnala le parole vietate.' : me.team === team
-      ? `Prova a indovinare dagli indizi di ${nameOf(clueId)}.` : 'Ascolta il turno della squadra avversaria.';
+    ? 'Ascolta gli indizi e segnala le parole vietate.' : `Prova a indovinare dagli indizi di ${nameOf(clueId)}.`;
   if (state.phase === 'ready') {
-    const waiting = `Indizi: ${nameOf(clueId)} · Giudice: ${nameOf(judgeId)}`;
+    const waiting = `Indizi: ${nameOf(clueId)} · Giudici: ${teamNames[1 - team]}`;
     return `${title(round)}<p>${waiting}</p><p>${instructions}</p>
       ${host || clue ? actionButton('start', 'Avvia i 60 secondi', 'primary') : '<p>Aspetta che parta il timer.</p>'}`;
   }
@@ -187,7 +186,7 @@ function gamePanel(host, me) {
       <span class="eyebrow">NON PUOI DIRE</span><ul class="forbidden">${card.forbidden.map(word => `<li>${escape(word)}</li>`).join('')}</ul></div>` : ''}
     ${clue || judge ? `<div class="controls game-actions">
       ${actionButton('correct', 'Indovinata +1', 'primary')}
-      ${clue ? actionButton('skip', 'Passa', 'outline') : ''}
+      ${clue ? actionButton('skip', `Passa · ${state.skipsLeft} rimast${state.skipsLeft === 1 ? 'o' : 'i'}`, 'outline') : ''}
       ${judge ? actionButton('foul', 'Parola vietata −1', 'danger') : ''}
     </div>` : ''}
     <p class="last-action" role="status">${actionLabels[state.last?.action] || ''}</p>`;
@@ -224,7 +223,9 @@ function updateClock() {
   clock.textContent = `${seconds} s`;
   clock.classList.toggle('urgent', seconds <= 10);
   roomPanel.querySelector('.track div').style.width = `${100 * remaining / state.duration}%`;
-  for (const button of roomPanel.querySelectorAll('.game-actions button')) button.disabled = busy || seconds === 0;
+  for (const button of roomPanel.querySelectorAll('.game-actions button')) {
+    button.disabled = busy || seconds === 0 || (button.dataset.action === 'skip' && state.skipsLeft === 0);
+  }
 }
 
 for (const form of [create, join]) {
