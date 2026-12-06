@@ -35,7 +35,7 @@ function message(text, persistent = false) {
 
 async function request(action, data = {}, credentials = session) {
   const headers = { 'Content-Type': 'application/json' };
-  if (credentials) headers.Authorization = `Bearer ${credentials.token}`;
+  if (credentials?.token) headers.Authorization = `Bearer ${credentials.token}`;
   let response;
   try {
     response = await fetch('/api/room', {
@@ -62,10 +62,13 @@ function setUrl(code) {
 }
 
 function enter(result, name) {
-  session = { code: result.room.code, token: result.token };
-  sessionStorage.setItem(`pv:${session.code}`, session.token);
-  sessionStorage.setItem('pv:name', name);
-  create.elements.name.value = join.elements.name.value = name;
+  const spectator = result.room.spectator;
+  session = { code: result.room.code, token: result.token, spectator };
+  sessionStorage.setItem(`pv:${session.code}`, spectator ? 'spectator' : session.token);
+  if (!spectator) {
+    sessionStorage.setItem('pv:name', name);
+    create.elements.name.value = join.elements.name.value = name;
+  }
   setUrl(session.code);
   accept(result.room);
   schedulePoll();
@@ -105,7 +108,7 @@ async function poll() {
   if (!active) return;
   if (!busy) {
     try {
-      const { room } = await request('state', {}, active);
+      const { room } = await request(active.spectator ? 'watch' : 'state', {}, active);
       if (session !== active) return;
       if (pollFailed) message('');
       pollFailed = false;
@@ -141,7 +144,7 @@ function teamPanel(team, host, me) {
       ? actionButton('remove', '×', 'outline mini', `data-id="${player.id}" aria-label="Rimuovi ${escape(player.name)}"`) : '';
     return `<li><span>${escape(player.name)}</span><span class="member-tags"><small>${tags.join(' · ')}</small>${remove}</span></li>`;
   }).join('');
-  const changeTeam = state.phase === 'lobby' && me.team !== team
+  const changeTeam = state.phase === 'lobby' && me && me.team !== team
     ? actionButton('team', 'Cambia squadra', 'outline', `data-team="${team}" aria-label="Passa alla ${teamNames[team]}"`) : '';
   return `<section class="panel team" data-team="${team}">
     <div class="team-head"><h2>${teamNames[team]}</h2>${state.phase === 'lobby' ? '' : `<strong class="score" aria-label="Punti">${state.scores[team]}</strong>`}</div>
@@ -156,7 +159,8 @@ function gamePanel(host, me) {
     const enoughPlayers = [0, 1].every(team => state.players.filter(player => player.team === team).length >= 2);
     return `${title('Sala d’attesa')}<p>${enoughPlayers
       ? `La partita avrà ${state.totalRounds} turni. Ogni giocatore darà gli indizi due volte.`
-      : 'Invita i tuoi amici. Servono almeno due giocatori per squadra.'}</p>
+      : state.spectator ? 'La partita inizierà con almeno due giocatori per squadra.'
+        : 'Invita i tuoi amici. Servono almeno due giocatori per squadra.'}</p>
       ${state.last?.text ? `<p role="status">${escape(state.last.text)}</p>` : ''}
       ${host ? actionButton('prepare', 'Prepara la partita', 'primary', enoughPlayers ? '' : 'disabled') : ''}`;
   }
@@ -170,8 +174,9 @@ function gamePanel(host, me) {
   const nameOf = id => escape(state.players.find(player => player.id === id).name);
   const round = `Turno ${state.round + 1} di ${state.totalRounds} · ${teamNames[team]}`;
   const clue = state.me === clueId;
-  const judge = me.team !== team;
-  const instructions = clue ? 'Dai gli indizi alla tua squadra.' : judge
+  const judge = !state.spectator && me.team !== team;
+  const instructions = state.spectator ? `${nameOf(clueId)} dà gli indizi.`
+    : clue ? 'Dai gli indizi alla tua squadra.' : judge
     ? 'Ascolta gli indizi e segnala le parole vietate.' : `Prova a indovinare dagli indizi di ${nameOf(clueId)}.`;
   if (state.phase === 'ready') {
     const waiting = `Indizi: ${nameOf(clueId)} · Giudici: ${teamNames[1 - team]}`;
@@ -199,7 +204,7 @@ function renderRoom() {
   const host = state.me === state.hostId;
   const me = state.players.find(player => player.id === state.me);
   roomPanel.innerHTML = `<div class="room-title">
-    <div><p class="eyebrow"><span aria-hidden="true"></span> ${state.players.length} / 12 GIOCATORI</p>
+    <div><p class="eyebrow"><span aria-hidden="true"></span> ${state.spectator ? 'MODALITÀ SPETTATORE' : `${state.players.length} / 12 GIOCATORI`}</p>
     <h1 tabindex="-1">Stanza <span class="room-code">${state.code}</span></h1></div>
     <div class="controls">${actionButton('copy', 'Copia invito')}
       ${host && ['play', 'ready'].includes(state.phase) ? actionButton('lobby', 'Interrompi partita') : ''}
@@ -232,13 +237,16 @@ for (const form of [create, join]) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (busy) return;
+    const watching = event.submitter?.hasAttribute('data-watch');
+    if (watching && !form.elements.code.reportValidity()) return;
     busy = true;
     const buttons = [...home.querySelectorAll('[type="submit"]')];
     buttons.forEach(button => { button.disabled = true; });
     message('');
     const { name, code } = Object.fromEntries(new FormData(form));
     try {
-      enter(await request(form.id, { name, code }, null), name.trim());
+      const action = watching ? 'watch' : form.id;
+      enter(await request(action, { name, code }, null), name.trim());
     } catch (error) {
       message(error.message);
     } finally {
@@ -262,6 +270,10 @@ roomPanel.addEventListener('click', async event => {
     return;
   }
   if (busy) return;
+  if (action === 'leave' && session.spectator) {
+    leaveView(session.code);
+    return;
+  }
   const isPlaying = ['ready', 'play'].includes(state.phase);
   if (action === 'leave' && isPlaying && !confirm('Se esci adesso, la partita si interrompe. Vuoi uscire?')) return;
   if (action === 'lobby' && isPlaying && !confirm('Vuoi interrompere la partita e azzerare i punti?')) return;
@@ -295,9 +307,10 @@ setInterval(updateClock, 250);
 create.elements.name.value = join.elements.name.value = sessionStorage.getItem('pv:name') || '';
 if (/^[A-HJ-NP-Z2-9]{6}$/.test(inviteCode)) {
   join.elements.code.value = inviteCode;
-  const token = sessionStorage.getItem(`pv:${inviteCode}`);
-  if (token) {
-    session = { code: inviteCode, token };
+  const savedSession = sessionStorage.getItem(`pv:${inviteCode}`);
+  if (savedSession) {
+    const spectator = savedSession === 'spectator';
+    session = { code: inviteCode, token: spectator ? undefined : savedSession, spectator };
     poll();
   } else {
     requestAnimationFrame(() => join.elements.name.focus({ preventScroll: true }));
