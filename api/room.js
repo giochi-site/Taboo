@@ -1,4 +1,4 @@
-import { act, addPlayer, checkCode, fail, finishExpired, identify, newRoom, view } from '../lib/game.js';
+import { act, addPlayer, advanceTime, checkCode, fail, identify, newRoom, view } from '../lib/game.js';
 import { getStore } from '../lib/store.js';
 
 async function requestBody(req) {
@@ -51,8 +51,7 @@ async function handle(store, body, token) {
     const now = Date.now();
     const member = watching ? { player: null }
       : body.action === 'join' ? addPlayer(room, body.name) : { player: identify(room, token) };
-    const expired = finishExpired(room, now);
-    if (expired) {
+    if (advanceTime(room, now)) {
       room.version++;
       if (!await store.write(code, raw, JSON.stringify(room))) continue;
       if (reading) return { room: view(room, member.player, now) };
