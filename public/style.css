@@ -64,9 +64,11 @@ button:not(:disabled):active { transform: translateY(1px); }
 .entry-join .entry-icon { background: #ffffff10; }
 .entry h2, .panel h2 { font: 800 1.55rem/1.1 Outfit, sans-serif; letter-spacing: -.025em; }
 .entry p { color: var(--muted); margin-top: 5px; font-size: .9rem; }
-.entry-fields, .entry > button { grid-column: 1 / -1; }
+.entry-fields, .entry > button, .join-actions { grid-column: 1 / -1; }
 .entry-fields, .join-fields { display: grid; gap: 10px; }
 .join-fields { grid-template-columns: 1fr 1fr; }
+.join-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.join-actions > button { flex: 1 1 145px; }
 label { display: grid; gap: 6px; font-size: .82rem; font-weight: 700; min-width: 0; }
 input { min-width: 0; width: 100%; padding: 10px 12px; border: 1px solid #ffffff2b; border-radius: 8px; background: #110d2077; color: var(--ink); font-size: 1rem; }
 input::placeholder { color: #a39ab2; }
