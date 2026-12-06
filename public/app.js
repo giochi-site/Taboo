@@ -155,7 +155,7 @@ function gamePanel(host, me) {
   if (state.phase === 'lobby') {
     const enoughPlayers = [0, 1].every(team => state.players.filter(player => player.team === team).length >= 2);
     return `${title('Sala d’attesa')}<p>${enoughPlayers
-      ? host ? 'Entrambe le squadre sono pronte.' : 'Le squadre sono pronte. Aspetta che chi ospita avvii la partita.'
+      ? `La partita avrà ${state.totalRounds} turni. Ogni giocatore darà gli indizi due volte.`
       : 'Invita i tuoi amici. Servono almeno due giocatori per squadra.'}</p>
       ${state.last?.text ? `<p role="status">${escape(state.last.text)}</p>` : ''}
       ${host ? actionButton('prepare', 'Prepara la partita', 'primary', enoughPlayers ? '' : 'disabled') : ''}`;
