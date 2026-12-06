@@ -49,9 +49,12 @@
           </form>
           <form id="join" class="entry entry-join">
             <div class="entry-icon" aria-hidden="true">⤷</div>
-            <div><h2>Entra in una stanza</h2><p>Hai ricevuto un codice? Unisciti alla partita.</p></div>
+            <div><h2>Entra in una stanza</h2><p>Usa il codice per giocare o guardare.</p></div>
             <div class="entry-fields join-fields"><label>Il tuo nome<input name="name" maxlength="24" required placeholder="Es. Giulia" autocomplete="nickname"></label><label>Codice stanza<input name="code" maxlength="6" required placeholder="B7M4XR" autocapitalize="characters" spellcheck="false"></label></div>
-            <button type="submit" class="secondary">Entra nella stanza <span aria-hidden="true">↵</span></button>
+            <div class="join-actions">
+              <button type="submit" class="secondary">Entra nella stanza <span aria-hidden="true">↵</span></button>
+              <button type="submit" class="outline" data-watch formnovalidate>Guarda la partita</button>
+            </div>
           </form>
         </section>
       </div>
@@ -69,6 +72,7 @@
       <li><b>Descrivi la parola.</b> Chi dà gli indizi ha 60 secondi. Evita la parola da indovinare, le cinque parole vietate e le loro varianti.</li>
       <li><b>Segnate i punti.</b> Una risposta giusta vale +1. Tutti gli avversari vedono la carta e possono segnalare una parola vietata, che costa −1. Puoi passare fino a tre carte per turno, senza perdere punti.</li>
       <li><b>Alternatevi.</b> Ogni giocatore dà gli indizi due volte. Le squadre si alternano finché entrambe hanno turni disponibili. Poi la squadra più numerosa completa i suoi turni. Vince chi ha più punti alla fine.</li>
+      <li><b>Guarda come spettatore.</b> Inserisci il codice e scegli <em>Guarda la partita</em>, anche a turno iniziato. Gli spettatori vedono la carta in gioco e possono seguire timer e punteggio. I posti da spettatore sono illimitati.</li>
     </ol>
     <form method="dialog"><button class="primary">Ho capito</button></form>
   </dialog>
